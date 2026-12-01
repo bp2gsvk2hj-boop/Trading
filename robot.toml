@@ -43,7 +43,8 @@ max_margin_share = 0.6      # GO of all positions <= 60% of capital. LQDT counts
                             # so near the cap there is little spare collateral: the owner keeps ~1M RUB
                             # outside the account to top up if needed
 max_contracts = 300         # liquidity cap per trade
-max_stopouts_per_day = 2    # no new entries after 2 stop-loss exits in a day
+max_stopouts_per_day = 3    # no new entries after 3 stop-loss exits in a day (was 2; with 5 instruments
+                            # 2 cut too many entries: research/portfolio.py)
 fee_rate = 0.0004           # per side; actual futures fee on the "Трейдер" tariff (0.04%)
 slippage_ticks = 1          # backtest / paper only
 
@@ -78,6 +79,23 @@ params = { entry_n = 20, exit_n = 7, stop_atr = 3.0, trend_ema = 200 }
 # (+24.7% vs +17.6% at 1M RUB, same drawdown) and 3-4x the hourly volume. See README.md.
 [[slots]]
 ticker = "front:GAZP:GZ"
+strategy = "trend"
+interval = "1h"
+params = { entry_n = 20, exit_n = 7, stop_atr = 3.0, trend_ema = 200 }
+
+# Added 01.12.2026 for diversification (research/portfolio.py: 2 years, shared GO cap 60%,
+# 3 stop-outs a day): the five instruments +60% a year in the backtest vs +40% for the three
+# above, max drawdown 27% vs 14.5%. The dollar alone: +11%/yr, both years positive, drawdown 5%.
+# Brent is not tied to the ruble but most of its profit is in the last year; monthly contract,
+# rolls 5 days before expiry (roll costs are not in the backtest).
+[[slots]]
+ticker = "USDRUBF"
+strategy = "trend"
+interval = "1h"
+params = { entry_n = 20, exit_n = 7, stop_atr = 3.0, trend_ema = 200 }
+
+[[slots]]
+ticker = "front:Brent:BR"
 strategy = "trend"
 interval = "1h"
 params = { entry_n = 20, exit_n = 7, stop_atr = 3.0, trend_ema = 200 }
