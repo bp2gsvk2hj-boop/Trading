@@ -469,7 +469,9 @@ class Engine:
     def _roll(self, asset: str, prefix: str, front: Instrument, key: str, now: datetime) -> None:
         """Move a position left in an older contract of this slot into the current front."""
         for f in continuous.contracts(self.c, asset, prefix):
-            if f["uid"] == front.uid or f["expirationDate"][:10] < now.strftime("%Y-%m-%d"):
+            # a position can be left only in an older contract than the front, not in a later one
+            if (f["uid"] == front.uid or f["expirationDate"][:10] < now.strftime("%Y-%m-%d")
+                    or f["expirationDate"][:10] > front.expiration):
                 continue
             old = self.inst(f["ticker"])
             h = self.broker.holding(old)

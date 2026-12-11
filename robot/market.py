@@ -70,7 +70,8 @@ def _instrument(f: dict) -> Instrument:
         name=f.get("name", ""),
         basic_asset=f.get("basicAsset", ""),
         step=q2f(f["minPriceIncrement"]),
-        step_rub=q2f(f["minPriceIncrementAmount"]),
+        # missing for newly listed far contracts (GZZ7, 11.12.2026); GetFuturesMargin fills it in resolve()
+        step_rub=q2f(f.get("minPriceIncrementAmount")),
         lot=int(f.get("lot", 1)),
         go_buy=q2f(f.get("initialMarginOnBuy")),
         go_sell=q2f(f.get("initialMarginOnSell")),
