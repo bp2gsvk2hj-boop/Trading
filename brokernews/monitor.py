@@ -664,15 +664,42 @@ def policy(cfg: dict) -> str:
     return llm.get("policy") or llm.get("prompt", "")
 
 
+MODEL_ID = re.compile(r"^gpt-(\d+(?:\.\d+)?)(-mini)?$")
+_discovered: dict[str, list[str]] = {}
+
+
+def pick_model(ids, mini: bool) -> str | None:
+    """Newest plain chat model from /v1/models (gpt-N[.M] or gpt-N[.M]-mini, no dated snapshots).
+    Prefers the same size as the model that was taken out of service, then any."""
+    found = [(float(m.group(1)), bool(m.group(2)), i) for i in ids if (m := MODEL_ID.match(i))]
+    for want in (mini, not mini):
+        same = sorted(v for v in found if v[1] == want)
+        if same:
+            return same[-1][2]
+    return None
+
+
+def available_models(net: Net, cfg: dict, key: str) -> list[str]:
+    url = cfg.get("llm", {}).get("url", "https://api.openai.com/v1/chat/completions")
+    url = url.rsplit("/chat/completions", 1)[0] + "/models"
+    if url not in _discovered:
+        code, body = net.request(url, headers={"Authorization": f"Bearer {key}"}, timeout=30)
+        _discovered[url] = [m.get("id", "") for m in json.loads(body or b"{}").get("data", [])] if code == 200 else []
+    return _discovered[url]
+
+
 def chat_json(net: Net, cfg: dict, system: str, user: str, model: str | None = None) -> dict | None:
-    """JSON-ответ модели. Если указанная модель недоступна аккаунту — запасная [llm] model."""
+    """JSON-ответ модели. Если указанная модель недоступна аккаунту — запасная [llm] model, а если
+    OpenAI сняли и её — самая новая модель того же размера из списка аккаунта (/v1/models)."""
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         return None
     llm = cfg.get("llm", {})
     models = [m for m in dict.fromkeys([model or llm.get("model", "gpt-5-mini"), llm.get("model", "gpt-5-mini")]) if m]
-    err = ""
-    for mdl in models:
+    err, tried, discovered = "", set(), False
+    while models:
+        mdl = models.pop(0)
+        tried.add(mdl)
         code, r = net.post_json(llm.get("url", "https://api.openai.com/v1/chat/completions"),
                                 {"model": mdl, "response_format": {"type": "json_object"},
                                  "messages": [{"role": "system", "content": system},
@@ -686,6 +713,12 @@ def chat_json(net: Net, cfg: dict, system: str, user: str, model: str | None = N
         if code not in (400, 403, 404):        # не «нет такой модели» — запасная не поможет
             break
         log("warn", err)
+        if not models and not discovered:      # все модели из настроек сняты: берём новую из аккаунта
+            discovered = True
+            alt = pick_model(available_models(net, cfg, key), mini=(model or llm.get("model", "")).endswith("mini"))
+            if alt and alt not in tried:
+                log("warn", f"модель {mdl} недоступна, использую {alt}; обновите [llm] в brokernews.toml")
+                models.append(alt)
     raise RuntimeError(err)
 
 

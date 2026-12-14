@@ -363,3 +363,14 @@ class Run(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PickModelTest(unittest.TestCase):
+    def test_newest_same_size(self):
+        from brokernews.monitor import pick_model
+        ids = ["gpt-4o", "gpt-5.1", "gpt-5.1-mini", "gpt-5.2", "gpt-5.2-mini", "gpt-5.2-2026-10-01",
+               "gpt-5.2-codex", "gpt-realtime", "o3", "text-embedding-3-large"]
+        self.assertEqual(pick_model(ids, mini=True), "gpt-5.2-mini")
+        self.assertEqual(pick_model(ids, mini=False), "gpt-5.2")
+        self.assertEqual(pick_model(["gpt-6"], mini=True), "gpt-6")
+        self.assertIsNone(pick_model(["o3", "gpt-4o"], mini=False))
