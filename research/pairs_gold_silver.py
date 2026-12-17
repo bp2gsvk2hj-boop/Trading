@@ -1,6 +1,6 @@
-"""Pair trading gold vs silver futures on MOEX (research only).
+"""Pair trading on MOEX futures (research only): gold vs silver, ordinary vs preferred shares.
 
-python3 research/pairs_gold_silver.py [days] [perp|quarterly] [pct]    # default 730 perp; pct: % of leg notional
+python3 research/pairs_gold_silver.py [days] [perp|quarterly|sber|tatn|sngs|rtkm] [pct]    # default 730 perp; pct: % of leg notional
 
 Spread on hourly closes: x = ln(gold) - beta * ln(silver), beta either 1 (the gold/silver ratio)
 or a rolling OLS of log prices over the window. z = (x - mean) / sd over the same rolling window.
@@ -34,6 +34,16 @@ FEE = 0.0004
 PCT = False
 
 
+# quarterly pairs: first leg ("gold" in the code), second leg ("silver"), both rolled 5 days before expiry
+QUARTERLY = {
+    "quarterly": (("Золото в долларах", "GD"), ("Серебро", "SV")),
+    "sber": (("SBER", "SR"), ("SBERP", "SP")),
+    "tatn": (("TATN", "TT"), ("TATNP", "TP")),
+    "sngs": (("SNGS", "SN"), ("SNGSP", "SG")),
+    "rtkm": (("RTKM", "RT"), ("RTKMP", "RQ")),
+}
+
+
 def series(c, mode: str, days: int):
     """-> (times, gold prices, silver prices, roll ids, gold inst, silver inst); real prices."""
     if mode == "perp":
@@ -42,9 +52,10 @@ def series(c, mode: str, days: int):
         s = {b.t: b for b in load_history(c, "SLVRUBF", "1h", days)}
         ts = sorted(t for t in g if t in s and g[t].v > 0 and s[t].v > 0)
         return ts, [(g[t].o, g[t].c) for t in ts], [(s[t].o, s[t].c) for t in ts], [0] * len(ts), gi, si
-    gi, si = resolve(c, "front:Золото в долларах:GD"), resolve(c, "front:Серебро:SV")
-    gb, _, gsh = build(c, "Золото в долларах", "GD", "1h", days)
-    sb, _, ssh = build(c, "Серебро", "SV", "1h", days)
+    (a1, p1), (a2, p2) = QUARTERLY[mode]
+    gi, si = resolve(c, f"front:{a1}:{p1}"), resolve(c, f"front:{a2}:{p2}")
+    gb, _, gsh = build(c, a1, p1, "1h", days)
+    sb, _, ssh = build(c, a2, p2, "1h", days)
     g = {b.t: (b.o - sh, b.c - sh, sh, b.v) for b, sh in zip(gb, gsh)}
     s = {b.t: (b.o - sh, b.c - sh, sh, b.v) for b, sh in zip(sb, ssh)}
     ts = sorted(t for t in g if t in s and g[t][3] > 0 and s[t][3] > 0)
@@ -179,6 +190,8 @@ def main():
     global NOTIONAL
     if mode == "quarterly":
         NOTIONAL = None
+    elif mode != "perp":
+        NOTIONAL = 200_000.0   # share futures are 10-70k RUB a contract: a bigger leg keeps the hedge close
     data = series(c, mode, days)
     ts = data[0]
     now = datetime.now(timezone.utc)
