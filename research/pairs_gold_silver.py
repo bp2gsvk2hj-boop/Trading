@@ -6,7 +6,8 @@ Spread on hourly closes: x = ln(gold) - beta * ln(silver), beta either 1 (the go
 or a rolling OLS of log prices over the window. z = (x - mean) / sd over the same rolling window.
   enter when |z| > z_in: spread high -> short gold, long silver; spread low -> the opposite;
   exit when z crosses back to 0, or |z| > z_stop, or after max_hold hours.
-Legs are sized to equal rouble notional (silver leg times beta), NOTIONAL per leg.
+Legs are sized to equal rouble notional (silver leg times beta), NOTIONAL per leg; the quarterly
+pair trades one GD contract (~315k RUB, more than NOTIONAL) with the silver matched to it.
 Decisions at the bar close, fills at the next bar's open of both legs, 1 price step of slippage
 and the 0.04% fee on each of the 4 fills. Schedules: "day" = weekdays 10:00-18:50 MSK like the
 live robot, "24h" = every bar. Funding of the perpetuals is not modelled; for the quarterly
@@ -28,7 +29,7 @@ from robot.market import load_history, resolve  # noqa: E402
 
 MSK = timezone(timedelta(hours=3))
 CAPITAL = 100_000.0
-NOTIONAL = 50_000.0          # roubles per leg
+NOTIONAL = 50_000.0          # roubles per leg; None: 1 gold contract, silver matched to it
 FEE = 0.0004
 
 
@@ -78,8 +79,9 @@ def run(data, window: int, z_in: float, z_stop: float, max_hold: int, beta_mode:
         if pending and ids[i] == ids[i - 1]:
             kind, side, beta = pending
             if kind == "enter" and pos is None:
-                qg = max(1, round(NOTIONAL / (og * pvg)))
-                qs = max(1, round(beta * NOTIONAL / (os_ * pvs)))
+                leg = NOTIONAL or og * pvg                     # quarterly GD: one contract is ~315k RUB
+                qg = max(1, round(leg / (og * pvg)))
+                qs = max(1, round(beta * qg * og * pvg / (os_ * pvs)))   # silver matched to the gold actually bought
                 pg, ps = og + side * sg, os_ - side * ss          # side +1: long gold, short silver
                 real -= fee(pg, qg, pvg) + fee(ps, qs, pvs)
                 pos = (side, qg, qs, pg, ps, i, ts[i])
@@ -154,12 +156,16 @@ def main():
     mode = sys.argv[2] if len(sys.argv) > 2 else "perp"
     cfg = load()
     c = Engine(cfg, read_only=True).c
+    global NOTIONAL
+    if mode == "quarterly":
+        NOTIONAL = None
     data = series(c, mode, days)
     ts = data[0]
     now = datetime.now(timezone.utc)
     span = (ts[-1] - ts[0]).days
     print(f"{mode}: {data[4].ticker} / {data[5].ticker}, {len(ts)} common hourly bars, "
-          f"{ts[0]:%d.%m.%Y}-{ts[-1]:%d.%m.%Y}; capital {CAPITAL:.0f}, {NOTIONAL:.0f} RUB per leg")
+          f"{ts[0]:%d.%m.%Y}-{ts[-1]:%d.%m.%Y}; capital {CAPITAL:.0f}, "
+          f"{'1 gold contract + matched silver' if NOTIONAL is None else f'{NOTIONAL:.0f} RUB'} per leg")
     print(f"  {'variant':34} {'return':>11} {'n':>4} {'1st / 2nd half %':>15}  {'60d%':>5}")
     for sched in ("day", "24h"):
         for beta_mode in ("ratio", "ols"):
