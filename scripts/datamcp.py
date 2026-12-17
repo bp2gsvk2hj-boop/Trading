@@ -1,12 +1,15 @@
-"""MOEX DataMCP from a cloud session: the access token comes from the DATAMCP_TOKEN variable.
+"""MOEX DataMCP from a cloud session: the token comes from the DATAMCP_TOKEN variable.
 
 python3 scripts/datamcp.py check                     # all six domains: init, tool list, anonymous rejection
 python3 scripts/datamcp.py tools market              # tools of one domain with their descriptions
 python3 scripts/datamcp.py call market TOOL '{...}'  # call a tool, print the result
 
-The token is a short-lived access token (exchanged from the PAT elsewhere); it is only put into
-the Authorization header and never printed. TLS is verified against the system roots plus the
-Russian Trusted Root CA (certs/russian_trusted_ca.pem), which signs MOEX's certificates.
+DATAMCP_TOKEN may hold the personal access token (PAT) from the MOEX account: it is exchanged
+for a short-lived access token automatically (scripts/datamcp_token.py; the access token and a
+rotated refresh token are cached in ~/.config/moex-datamcp, or DATAMCP_STATE_DIR). An access token
+put in DATAMCP_TOKEN directly is used as is. Tokens only go into headers and are never printed.
+TLS is verified against the system roots plus the Russian Trusted Root CA
+(certs/russian_trusted_ca.pem), which signs MOEX's certificates.
 Streamable HTTP: JSON-RPC over POST, replies as JSON or as an SSE stream.
 """
 from __future__ import annotations
@@ -18,6 +21,9 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import datamcp_token  # noqa: E402
 
 BASE = "https://apim.moex.com/data-mcp/mcp/"
 DOMAINS = ["market", "financials", "disclosures", "macro", "kpi", "algopack"]
@@ -84,18 +90,19 @@ class Session:
 
 
 def token() -> str:
-    t = os.environ.get("DATAMCP_TOKEN", "").strip()
-    if not t:
-        sys.exit("DATAMCP_TOKEN не задан: добавьте токен доступа в переменные окружения и начните новую сессию")
-    return t
+    """A valid access token: from the cache, or exchanged from the PAT in DATAMCP_TOKEN."""
+    if not os.environ.get("DATAMCP_TOKEN", "").strip() and not datamcp_token.load_state():
+        sys.exit("DATAMCP_TOKEN не задан: добавьте PAT из личного кабинета MOEX в переменные окружения "
+                 "и начните новую сессию")
+    return datamcp_token.get_token()
 
 
 def check() -> None:
-    t = token()
+    token()  # fail early if the exchange does not work
     print(f"{'домен':12} {'анонимно':>9}  {'инициализация':>13}  инструменты")
     for d in DOMAINS:
         anon, _ = Session(d, None)._post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-        s = Session(d, t)
+        s = Session(d, token())  # cached; re-exchanged if the 5-minute token is about to expire
         try:
             info = s.init().get("serverInfo", {})
             init = "ok " + info.get("name", "")[:20]
