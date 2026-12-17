@@ -1,6 +1,6 @@
 """Pair trading gold vs silver futures on MOEX (research only).
 
-python3 research/pairs_gold_silver.py [days] [perp|quarterly]    # default 730 perp
+python3 research/pairs_gold_silver.py [days] [perp|quarterly] [pct]    # default 730 perp; pct: % of leg notional
 
 Spread on hourly closes: x = ln(gold) - beta * ln(silver), beta either 1 (the gold/silver ratio)
 or a rolling OLS of log prices over the window. z = (x - mean) / sd over the same rolling window.
@@ -31,6 +31,7 @@ MSK = timezone(timedelta(hours=3))
 CAPITAL = 100_000.0
 NOTIONAL = 50_000.0          # roubles per leg; None: 1 gold contract, silver matched to it
 FEE = 0.0004
+PCT = False
 
 
 def series(c, mode: str, days: int):
@@ -91,7 +92,7 @@ def run(data, window: int, z_in: float, z_stop: float, max_hold: int, beta_mode:
                 pnl = side * (xg - pg) * qg * pvg - side * (xs - ps) * qs * pvs
                 pnl -= fee(xg, qg, pvg) + fee(xs, qs, pvs)
                 real += pnl + 0.0
-                trades.append((t0, pnl - fee(pg, qg, pvg) - fee(ps, qs, pvs)))
+                trades.append((t0, pnl - fee(pg, qg, pvg) - fee(ps, qs, pvs), qg * pg * pvg))
                 pos = None
         pending = None
         # forced close at a roll (quarterly pair): at the last close of the old contracts
@@ -100,7 +101,7 @@ def run(data, window: int, z_in: float, z_stop: float, max_hold: int, beta_mode:
             xg, xs = cg - side * sg, cs + side * ss
             pnl = side * (xg - pg) * qg * pvg - side * (xs - ps) * qs * pvs - fee(xg, qg, pvg) - fee(xs, qs, pvs)
             real += pnl
-            trades.append((t0, pnl - fee(pg, qg, pvg) - fee(ps, qs, pvs)))
+            trades.append((t0, pnl - fee(pg, qg, pvg) - fee(ps, qs, pvs), qg * pg * pvg))
             pos = None
         # mark to market
         mtm = real
@@ -138,8 +139,25 @@ def run(data, window: int, z_in: float, z_stop: float, max_hold: int, beta_mode:
     return trades, mdd, eq
 
 
+def report_pct(name, trades, now, days):
+    """Capital-free: each trade's P&L in % of its gold leg's notional (the silver leg is the same size),
+    summed; drawdown on that sum at trade exits (moves inside a trade are not seen)."""
+    split, d60 = now - timedelta(days=days // 2), now - timedelta(days=60)
+    r = [(t, 100 * p / n) for t, p, n in trades]
+    tot = sum(x for _, x in r)
+    wins = [x for _, x in r if x > 0]; losses = [x for _, x in r if x <= 0]
+    pf = sum(wins) / -sum(losses) if losses and sum(losses) < 0 else float("inf")
+    cum = peak = dd = 0.0
+    for _, x in r:
+        cum += x; peak = max(peak, cum); dd = max(dd, peak - cum)
+    h1 = sum(x for t, x in r if t < split); h2 = sum(x for t, x in r if t >= split)
+    print(f"  {name:34} {tot * 365 / days:+6.1f}%/yr {len(r):4d} {h1:+6.1f} / {h2:+6.1f}  "
+          f"{sum(x for t, x in r if t >= d60):+5.1f}  PF {pf:4.2f}  avg {tot / max(1, len(r)):+5.2f}%  DD {dd:5.1f}%")
+
+
 def report(name, trades, mdd, now, days):
     split, d60 = now - timedelta(days=days // 2), now - timedelta(days=60)
+    trades = [(t, p) for t, p, _ in trades]
     pnl = sum(p for _, p in trades)
     wins = [p for _, p in trades if p > 0]; losses = [p for _, p in trades if p <= 0]
     pf = sum(wins) / -sum(losses) if losses and sum(losses) < 0 else float("inf")
@@ -154,6 +172,8 @@ def report(name, trades, mdd, now, days):
 def main():
     days = int(sys.argv[1]) if len(sys.argv) > 1 else 730
     mode = sys.argv[2] if len(sys.argv) > 2 else "perp"
+    global PCT
+    PCT = "pct" in sys.argv[3:]        # returns in % of one leg's notional instead of the 100k capital
     cfg = load()
     c = Engine(cfg, read_only=True).c
     global NOTIONAL
@@ -172,7 +192,10 @@ def main():
             for window in (120, 240, 480):
                 for z_in in (1.5, 2.0, 2.5):
                     tr, mdd, _ = run(data, window, z_in, 4.0, 120, beta_mode, sched)
-                    report(f"{sched} {beta_mode} w{window} z{z_in}", tr, mdd, now, span)
+                    if PCT:
+                        report_pct(f"{sched} {beta_mode} w{window} z{z_in}", tr, now, span)
+                    else:
+                        report(f"{sched} {beta_mode} w{window} z{z_in}", tr, mdd, now, span)
 
 
 if __name__ == "__main__":
