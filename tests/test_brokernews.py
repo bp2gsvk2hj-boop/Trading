@@ -94,11 +94,14 @@ class Parsing(unittest.TestCase):
 
     def test_alias_resolution_is_remembered(self):
         calls = []
+        # posts must be recent: a channel silent for 30 days counts as abandoned and is not remembered
+        fresh = TG_HTML.replace("2026-11-19T08:00:00", (NOW - timedelta(hours=2)).isoformat()[:19]) \
+                       .replace("2026-11-19T09:00:00", (NOW - timedelta(hours=1)).isoformat()[:19])
 
         class Net:
             def get(self, url, timeout=30):
                 calls.append(url)
-                return (200, TG_HTML.encode()) if url.endswith("/s/good") else (404, b"")
+                return (200, fresh.encode()) if url.endswith("/s/good") else (404, b"")
 
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(m.time, "sleep", lambda s: None):
             store = m.Store(Path(d) / "s.db")
