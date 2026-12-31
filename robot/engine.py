@@ -479,7 +479,14 @@ class Engine:
                 continue
             side = (h.qty > 0) - (h.qty < 0)
             if not (self.market_open(old) and self.market_open(front)):
-                self.log("warn", ticker=old.ticker, why=f"roll to {front.ticker} pending, market closed")
+                # Exchange holidays (31.12-03.01): a position still covered by its exchange stop and
+                # more than a day before expiry only waits, every 15-minute pass would alert otherwise.
+                cover = sum(s.qty for s in self.broker.stops(old) if s.side == -side)
+                soon = (now.astimezone(MSK).date() + timedelta(days=1)).isoformat()
+                if cover >= abs(h.qty) and old.expiration > soon:
+                    self.log("roll_wait", ticker=old.ticker, why=f"roll to {front.ticker} at the next session, stop in place")
+                else:
+                    self.log("warn", ticker=old.ticker, why=f"roll to {front.ticker} pending, market closed")
                 continue
             px = self.c.call("MarketDataService/GetLastPrices", {"instrumentId": [old.uid, front.uid]})["lastPrices"]
             last = {p["instrumentUid"]: q2f(p["price"]) for p in px}

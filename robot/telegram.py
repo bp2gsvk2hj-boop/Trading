@@ -26,13 +26,14 @@ from pathlib import Path
 
 ALERT = {"error", "warn", "halted"}
 EVENT_RU = {
+    "roll_wait": "Переход на новый контракт ждёт открытия биржи",
     "closed_outside": "Позиция закрыта вне робота (стоп или вручную)",
     "signal_skipped": "Сигнал пропущен",
     "error": "Ошибка",
     "warn": "Предупреждение",
     "halted": "Робот остановлен",
 }
-SUMMARY_EVENTS = ALERT | {"signal_skipped"}
+SUMMARY_EVENTS = ALERT | {"signal_skipped", "roll_wait"}
 LINE = re.compile(r"^\[(\w+)\]\s*(.*)$")
 FIELD = re.compile(r"(\w+)=(.*?)(?=, \w+=|$)")
 
